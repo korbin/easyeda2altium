@@ -1,7 +1,7 @@
 use altium::coord::{Coord, CoordPoint};
 use altium::enums::{PadHoleType, PadShape};
 use altium::pcb::primitives::{Arc, ComponentBody, Pad, Region, Text, Track};
-use altium::pcb::{Component, Model3d};
+use altium::pcb::{Component, Model3d, RegionKind};
 
 use crate::easyeda::canvas::ee_px_to_coord;
 use crate::easyeda::types::*;
@@ -132,6 +132,13 @@ fn component_bbox_outline(comp: &altium::pcb::Component) -> Vec<CoordPoint> {
 }
 
 pub fn make_model_entry(ee_model: &Ee3dModel, raw_step: Vec<u8>) -> Model3d {
+    let checksum = altium::pcb::lint::step_checksum(&raw_step);
+    // STEP files from Chinese CAD tools can carry GBK names; keep such a
+    // payload byte for byte (one char per byte) instead of replacing it.
+    let (step_data, step_data_is_latin1) = match String::from_utf8(raw_step) {
+        Ok(s) => (s, false),
+        Err(e) => (e.into_bytes().iter().map(|&b| b as char).collect(), true),
+    };
     Model3d {
         id: ee_model.uuid.clone(),
         name: format!(
@@ -148,8 +155,9 @@ pub fn make_model_entry(ee_model: &Ee3dModel, raw_step: Vec<u8>) -> Model3d {
         rotation_y: ee_model.rotation_y_deg,
         rotation_z: ee_model.rotation_z_deg,
         dz: Coord::from_mm(ee_model.translation_z_mm).to_raw(),
-        checksum: 0,
-        step_data: String::from_utf8_lossy(&raw_step).into_owned(),
+        checksum,
+        step_data,
+        step_data_is_latin1,
     }
 }
 
@@ -339,7 +347,7 @@ fn convert_solid_region(sr: &EeFootprintSolidRegion, ox: f64, oy: f64) -> Option
     let mut region = Region::default();
     region.layer = layer;
     region.outline = outline;
-    region.kind = 0;
+    region.kind = RegionKind::Copper;
     region.enabled = true;
     Some(region)
 }
